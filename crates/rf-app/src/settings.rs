@@ -1374,6 +1374,15 @@ pub struct Settings {
     pub folder_animations: FolderAnimPref,
     /// Extend the Windows File Explorer look to the navigation, toolbar, and file-list appearance.
     pub windows_file_explorer_theme: bool,
+    /// Active theme source for the Built-in / Custom CSS theme system (`""`, `"builtin:<id>"`, `"custom:<id>"`).
+    #[serde(default)]
+    pub active_theme_source: String,
+    /// Respect reduced-motion preferences for Built-in / Custom CSS theme transitions.
+    #[serde(default)]
+    pub theme_reduced_motion: bool,
+    /// Enable translucent glass highlights and blur effects in Built-in / Custom CSS themes.
+    #[serde(default = "default_theme_glass_effects")]
+    pub theme_glass_effects: bool,
     pub menu_material: MenuMaterial,
     /// "Compact window": the tab row, the address bar and the command bar are thinner and the content card has no margin or round
     /// corners at its right and bottom; icons and text keep their size (a Discord request, 2026-11-22: room on small laptop screens).
@@ -2354,6 +2363,9 @@ impl Default for Settings {
             animations: AnimPref::System,
             folder_animations: FolderAnimPref::Off,
             windows_file_explorer_theme: false,
+            active_theme_source: String::new(),
+            theme_reduced_motion: false,
+            theme_glass_effects: true,
             menu_material: MenuMaterial::default(),
             compact_window: false,
             explorer_metrics: false,
@@ -2669,6 +2681,14 @@ impl Global for Settings {}
 pub const HG_DEFAULT: [u8; 5] = [52, 50, 67, 62, 50];
 
 static THEME: AtomicU8 = AtomicU8::new(0);
+static BUILTIN_THEME: AtomicU8 = AtomicU8::new(0); // 0=none, 1=macos, 2=liquid-glass, 3=black-white-glass
+static THEME_REDUCED_MOTION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static THEME_GLASS_EFFECTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static THEME_REFRESH_NEEDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn default_theme_glass_effects() -> bool {
+    true
+}
 static WINDOWS_FILE_EXPLORER_THEME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// `hide_shortcut_arrows`, read where an icon is drawn (folders and the desktop) without a `Settings` global at hand.
 static SHORTCUT_ARROWS_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -2857,6 +2877,37 @@ pub fn theme_override() -> ThemePref {
         3 => ThemePref::Black,
         _ => ThemePref::System,
     }
+}
+
+/// The built-in theme override (0=none, 1=macos, 2=liquid-glass, 3=black-white-glass).
+pub fn builtin_theme_override() -> u8 {
+    BUILTIN_THEME.load(Ordering::Relaxed)
+}
+
+/// Set the built-in theme override.
+pub fn set_builtin_theme_override(theme: Option<crate::theme_manager::BuiltinTheme>) {
+    let val = theme.map(|t| t as u8 + 1).unwrap_or(0);
+    BUILTIN_THEME.store(val, Ordering::Relaxed);
+}
+
+/// Whether reduced-motion is enabled for Built-in / Custom CSS themes.
+pub fn theme_reduced_motion() -> bool {
+    THEME_REDUCED_MOTION.load(Ordering::Relaxed)
+}
+
+/// Whether glass highlights and blur effects are enabled for Built-in / Custom CSS themes.
+pub fn theme_glass_effects() -> bool {
+    THEME_GLASS_EFFECTS.load(Ordering::Relaxed)
+}
+
+/// Refresh all windows to pick up theme changes.
+pub fn refresh_all_windows() {
+    THEME_REFRESH_NEEDED.store(true, Ordering::Relaxed);
+}
+
+/// Check if a window refresh is needed.
+pub fn refresh_needed() -> bool {
+    THEME_REFRESH_NEEDED.swap(false, Ordering::Relaxed)
 }
 
 /// Read by the window palette without needing an `App`.
@@ -3303,6 +3354,9 @@ impl Settings {
         rf_win::glass::set_freeze_when_behind(self.hg_freeze_behind);
         gpui_platform_windows::SMOOTH_SCROLL.store(self.smooth_scroll, Ordering::Relaxed);
         WINDOWS_FILE_EXPLORER_THEME.store(self.windows_file_explorer_theme, Ordering::Relaxed);
+        THEME_REDUCED_MOTION.store(self.theme_reduced_motion, Ordering::Relaxed);
+        THEME_GLASS_EFFECTS.store(self.theme_glass_effects, Ordering::Relaxed);
+        crate::theme_manager::sync_from_settings(&self.active_theme_source);
         SHORTCUT_ARROWS_HIDDEN.store(self.hide_shortcut_arrows, Ordering::Relaxed);
         COMPACT_WINDOW.store(self.compact_window, Ordering::Relaxed);
         COMPACT_ITEMS.store(self.compact_items, Ordering::Relaxed);

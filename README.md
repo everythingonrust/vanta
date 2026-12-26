@@ -118,6 +118,9 @@ Middle-click a file for format ring; Shift-click for options (quality, bitrate).
 ### macOS (beta)
 Same core, native AppKit + Liquid Glass. Tabs, dual pane, Quick Look (Space), archives, bulk rename, tags, Git status, Ferry.
 
+### Themes & Custom CSS
+Switch instantly between three built-in themes (**macOS File Explorer**, **More Liquid Glass**, **Black & White Full Glass**) or build custom themes with Vanta's native CSS engine and integrated editor (`Settings › Appearance › Built-in Themes` / `Custom Themes`). Supports live preview, syntax highlighting, validation, `.css` / `.vantatheme` import & export, glass effects, and reduced-motion preferences. See [Theme & CSS Developer Guide](docs/themes.md).
+
 ---
 
 ## DirectLook

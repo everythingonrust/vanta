@@ -40,6 +40,8 @@ pub enum Sub {
     AppearanceBars,
     AppearanceSidebar,
     AppearanceHome,
+    AppearanceBuiltinThemes,
+    AppearanceCustomThemes,
     Tabs,
     TwinPane,
     FilesView,
@@ -124,7 +126,7 @@ const fn s(sub: Sub, cat: Cat, icon: L, name: &'static str, blurb: &'static str,
 }
 
 /// Every sub-page, in the order of its category's cards.
-pub static SUBS: [SubInfo; 47] = [
+pub static SUBS: [SubInfo; 49] = [
     s(Sub::GeneralLanguage, Cat::General, L::Languages, "Dil ve bölge", "Arayüzün dili, tarih ve boyut biçimi", true),
     s(Sub::GeneralStartup, Cat::General, L::Power, "Başlangıç", "Açılışta ne açılır, Windows ile başlatma, arka planda çalışma", true),
     s(Sub::GeneralOps, Cat::General, L::ListChecks, "İşlemler ve bildirimler", "Kopyalama ilerlemesi, bitince bildirim ve ses", true),
@@ -135,6 +137,8 @@ pub static SUBS: [SubInfo; 47] = [
     s(Sub::AppearanceBars, Cat::Appearance, L::PanelTop, "Araç ve adres çubuğu", "Araç çubuğunun düğmeleri ve sırası, adres çubuğu", true),
     s(Sub::AppearanceSidebar, Cat::Appearance, L::PanelLeft, "Kenar çubuğu", "Bölümler, sürücüler, klasör ağacı, satır yoğunluğu", true),
     s(Sub::AppearanceHome, Cat::Appearance, L::House, "Ana Sayfa", "Ana Sayfa'nın bölümleri", true),
+    s(Sub::AppearanceBuiltinThemes, Cat::Appearance, L::Palette, "Yerleşik Temalar", "macOS, Sıvı Cam, Siyah-Beyaz Cam temaları", true),
+    s(Sub::AppearanceCustomThemes, Cat::Appearance, L::Code, "Özel Temalar", "CSS temaları oluştur, düzenle, içe/dışa aktar", true),
     s(Sub::Tabs, Cat::Tabs, L::PanelTop, "Sekmeler", "Yeni sekme, son sekme kapanınca, sekme görünümü", true),
     s(Sub::TwinPane, Cat::Tabs, L::Columns2, "Çift bölme", "İki bölme, yönü ve kapanınca ne olacağı", true),
     s(Sub::FilesView, Cat::Files, L::Folder, "Görüntüleme", "Gizli öğeler, uzantılar, küçük resimler", true),
@@ -292,6 +296,8 @@ pub fn arg_of(sub: Sub) -> &'static str {
         Sub::AppearanceBars => "bars",
         Sub::AppearanceSidebar => "sidebar",
         Sub::AppearanceHome => "home",
+        Sub::AppearanceBuiltinThemes => "builtin-themes",
+        Sub::AppearanceCustomThemes => "custom-themes",
         Sub::Tabs => "tabs",
         Sub::TwinPane => "twinpane",
         Sub::FilesView => "view",

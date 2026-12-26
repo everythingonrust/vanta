@@ -171,6 +171,11 @@ pub(crate) mod toolbar_layout;
 mod theme;
 mod themes;
 mod themes_market;
+mod theme_manager;
+mod theme_builtin;
+mod theme_custom;
+mod css_engine;
+mod css_editor;
 mod thumb_cache;
 mod workspace;
 

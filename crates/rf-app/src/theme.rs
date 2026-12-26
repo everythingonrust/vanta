@@ -42,7 +42,7 @@ pub struct Palette {
     pub liquid: bool,
 }
 
-fn hex(c: u32) -> Hsla {
+pub(crate) fn hex(c: u32) -> Hsla {
     rgb(c).into()
 }
 
@@ -56,7 +56,7 @@ fn mix_rgb(c: u32, to: u32, t: f32) -> u32 {
     ch(16) | ch(8) | ch(0)
 }
 
-fn hexa(c: u32, a: f32) -> Hsla {
+pub(crate) fn hexa(c: u32, a: f32) -> Hsla {
     let mut h: Hsla = rgb(c).into();
     h.a = a;
     h
@@ -279,6 +279,12 @@ impl Palette {
                 _ => Self::light(),
             },
         };
+        // Apply built-in theme modifications (macOS, Liquid Glass, Black & White Glass)
+        if let Some(builtin) = crate::theme_builtin::current_builtin_theme() {
+            crate::theme_builtin::modify_palette_for_builtin(&mut p, builtin);
+        }
+        // Apply active custom CSS theme (or live editor preview) variables & rules.
+        crate::css_engine::current_styles().apply_to_palette(&mut p);
         let explorer_look = crate::settings::windows_file_explorer_theme();
         // with Explorer's measures, its black text (the classic File Explorer draws names in black, not 1A1A1A)
         if explorer_look && !p.dark && crate::settings::explorer_metrics() {

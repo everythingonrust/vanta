@@ -27,6 +27,9 @@ use crate::settings_nav::{self as nav, Cat, Place, Sub};
 use crate::t;
 use crate::look::config::LookSettings;
 use crate::theme::{self, Palette};
+use crate::theme_manager::{self, BuiltinTheme, ThemeSource};
+use crate::css_editor::CssEditor;
+use crate::theme_custom::{CustomTheme, CustomThemeMetadata};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -485,7 +488,7 @@ pub(crate) fn note_as(sub: Sub) {
 const SOURCES: &[(Page, &[Sub])] = &[
     (Page::General, &[Sub::GeneralLanguage, Sub::GeneralStartup, Sub::Tabs, Sub::ContextMenu, Sub::TwinPane, Sub::Scrolling, Sub::HyperMouse, Sub::Shortcuts, Sub::GeneralSeasonal]),
     (Page::Files, &[Sub::FilesView, Sub::FilesBehaviour, Sub::FilesDelete, Sub::FilesArchives, Sub::FilesCopy, Sub::FileSearch, Sub::GeneralLanguage, Sub::FilesSizes, Sub::AppearanceSidebar, Sub::Aliases]),
-    (Page::Appearance, &[Sub::AppearanceTheme, Sub::AppearanceWindow, Sub::Tabs, Sub::AppearanceBars, Sub::AppearanceSidebar, Sub::FilesView, Sub::FilesPreview, Sub::AppearanceHome]),
+    (Page::Appearance, &[Sub::AppearanceTheme, Sub::AppearanceWindow, Sub::Tabs, Sub::AppearanceBars, Sub::AppearanceSidebar, Sub::FilesView, Sub::FilesPreview, Sub::AppearanceHome, Sub::AppearanceBuiltinThemes, Sub::AppearanceCustomThemes]),
     (Page::Advanced, &[Sub::FilesArchives, Sub::GeneralBackup, Sub::GeneralStartup, Sub::GeneralOps, Sub::FilesCopy, Sub::FilesDelete, Sub::Performance, Sub::Integration, Sub::Admin, Sub::ContextMenu, Sub::Diagnostics, Sub::Developer]),
     (Page::Look, &[Sub::LookWindow, Sub::LookContent, Sub::LookTypes]),
     (Page::Dock, &[Sub::DockGeneral, Sub::DockLeft, Sub::DockMiddle, Sub::DockRight]),
@@ -615,6 +618,38 @@ pub fn open_place(place: Place, cx: &mut App) {
         });
     }
     ui(cx).at = place;
+}
+
+/// Open the custom theme CSS editor
+pub fn open_custom_theme_editor(theme_id: &str, cx: &mut App) {
+    let place = nav::Place::sub(nav::Sub::AppearanceCustomThemes);
+    if ui(cx).at != place {
+        DESC_OPEN.with(|o| o.borrow_mut().clear());
+        PAGE_SCROLL.with(|s| {
+            if let Some(scroll) = s.borrow().as_ref() {
+                scroll.set_offset(Point::default());
+            }
+        });
+    }
+    ui(cx).at = place;
+    // Store the theme ID being edited
+    if !theme_id.is_empty() {
+        CUSTOM_THEME_EDITOR_ID.with(|id| *id.borrow_mut() = Some(theme_id.to_string()));
+    } else {
+        CUSTOM_THEME_EDITOR_ID.with(|id| *id.borrow_mut() = None);
+    }
+    cx.refresh_windows();
+}
+
+/// Close the custom theme CSS editor and return to the Custom Themes list.
+pub(crate) fn close_custom_theme_editor(cx: &mut App) {
+    CUSTOM_THEME_EDITOR_ID.with(|id| *id.borrow_mut() = None);
+    cx.refresh_windows();
+}
+
+// Track which custom theme is being edited
+thread_local! {
+    static CUSTOM_THEME_EDITOR_ID: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Whether Settings shows a page (else the search's results): no query, or a result picked for this very query.
@@ -857,6 +892,28 @@ pub(crate) fn button(id: impl Into<ElementId>, p: &Palette, label: impl Into<Sha
         // Tab reaches the button, Enter / Space presses it
         .tab_index(0)
         .hover(|s| s.bg(p.pressed))
+        .active(|s| s.opacity(0.8))
+        .child(label.into())
+        .on_click(move |_, window, cx| run(window, cx))
+        .into_any_element()
+}
+
+/// Primary button variant
+pub(crate) fn button_primary(id: impl Into<ElementId>, p: &Palette, label: impl Into<SharedString>, run: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+    div()
+        .id(id)
+        .h(px(32.))
+        .px_4()
+        .flex()
+        .items_center()
+        .rounded(theme::RADIUS_SM)
+        .bg(p.accent)
+        .text_color(p.accent_text)
+        .text_sm()
+        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+        .cursor_pointer()
+        .tab_index(0)
+        .hover(|s| s.opacity(0.9))
         .active(|s| s.opacity(0.8))
         .child(label.into())
         .on_click(move |_, window, cx| run(window, cx))
@@ -3991,6 +4048,218 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             sw("sidebar-win-icons", p, s.sidebar_windows_icons, |s, v| s.sidebar_windows_icons = v),
         )));
     }
+    // Built-in Themes sub-page (Settings → Appearance → Built-in Themes)
+    let builtin_themes = crate::theme_manager::builtin_themes();
+    let current_active = crate::theme_manager::active_theme();
+    let current_builtin = crate::theme_builtin::current_builtin_theme();
+    let is_previewing = crate::theme_manager::theme_manager().is_previewing();
+    if current_active != ThemeSource::Default || is_previewing {
+        let pp = *p;
+        v.push((ag(AppearanceGroup::BuiltinThemes), card(
+            p,
+            L::RotateCcw,
+            t!("Varsayılan Vanta temasına dön"),
+            Some(if is_previewing {
+                t!("Önizleme etkin. Önceki temaya geri dönmek veya varsayılanı uygulamak için tıklayın.")
+            } else {
+                t!("Yerleşik veya özel tema yerine standart Vanta görünümünü kullan.")
+            }),
+            h_flex()
+                .gap_2()
+                .items_center()
+                .when(is_previewing, |el| {
+                    el.child(button("builtin-cancel-preview", &pp, t!("Önizlemeyi iptal et"), |_, cx| {
+                        crate::theme_manager::cancel_preview();
+                        cx.refresh_windows();
+                    }))
+                })
+                .child(button("builtin-reset-default", &pp, t!("Varsayılana dön"), |_, cx| {
+                    crate::theme_manager::apply_and_persist(ThemeSource::Default, cx);
+                    cx.refresh_windows();
+                }))
+                .into_any_element(),
+        )));
+    }
+    for theme in builtin_themes {
+        let is_active = current_builtin == Some(theme) && matches!(current_active, ThemeSource::Builtin(b) if b == theme);
+        let dark = p.dark;
+        let preview_card = builtin_theme_preview_card(p, theme, dark, is_active, cx);
+        v.push((ag(AppearanceGroup::BuiltinThemes), preview_card));
+    }
+    v.push((ag(AppearanceGroup::BuiltinThemes), card(
+        p,
+        L::Sparkles,
+        t!("Cam efektleri ve vurgular"),
+        Some(t!("Yerleşik ve özel temalarda yarı saydam katmanları, parıltıları ve bulanıklığı açar.")),
+        sw("theme-glass-effects", p, s.theme_glass_effects, |s, v| s.theme_glass_effects = v),
+    )));
+    v.push((ag(AppearanceGroup::BuiltinThemes), card(
+        p,
+        L::ZapOff,
+        t!("Azaltılmış hareket"),
+        Some(t!("Tema geçişlerini ve cam animasyonlarını erişilebilirlik için azaltır.")),
+        sw("theme-reduced-motion", p, s.theme_reduced_motion, |s, v| s.theme_reduced_motion = v),
+    )));
+
+    // Custom Themes sub-page (Settings → Appearance → Custom Themes)
+    let editing_theme_id = CUSTOM_THEME_EDITOR_ID.with(|id| id.borrow().clone());
+    if let Some(editing_id) = editing_theme_id {
+        let target = if editing_id.is_empty() { None } else { Some(editing_id.as_str()) };
+        for el in render_css_editor_page(p, s, cx, target) {
+            v.push((ag(AppearanceGroup::CustomThemes), el));
+        }
+    } else {
+        let custom_themes = crate::theme_manager::custom_themes();
+        let active_source = crate::theme_manager::active_theme();
+        let pp = *p;
+        v.push((ag(AppearanceGroup::CustomThemes), card(
+            p,
+            L::Code,
+            t!("Yeni özel CSS teması"),
+            Some(t!("Entegre CSS düzenleyici ile kendi temanızı oluşturun veya .css / .vantatheme paketi içe aktarın.")),
+            h_flex()
+                .gap_2()
+                .items_center()
+                .child(button("custom-theme-import", &pp, t!("İçe aktar"), |window, cx| {
+                    pick_into(window, cx, t!("Tema içe aktar"), PickTarget::CustomThemeImport);
+                }))
+                .child(button_primary("custom-theme-create", &pp, t!("Yeni tema"), |_, cx| {
+                    open_custom_theme_editor("", cx);
+                }))
+                .into_any_element(),
+        )));
+        if custom_themes.is_empty() {
+            v.push((ag(AppearanceGroup::CustomThemes), expander(
+                "custom-themes-empty",
+                p,
+                L::Palette,
+                t!("Yüklü özel tema yok"),
+                Some(t!("Sıfırdan CSS yazın veya yerleşik bir temayı özel tema olarak kopyalayıp özelleştirin.")),
+                None,
+                move || {
+                    BuiltinTheme::all()
+                        .into_iter()
+                        .map(|builtin| {
+                            let name = crate::theme_builtin::builtin_theme_display_name(builtin);
+                            let desc = crate::theme_builtin::builtin_theme_description(builtin);
+                            sub(
+                                &pp,
+                                name,
+                                Some(desc),
+                                button(
+                                    SharedString::from(format!("clone-builtin-{}", builtin.id())),
+                                    &pp,
+                                    t!("CSS olarak kopyala"),
+                                    move |_, cx| {
+                                        if let Ok(created) = crate::theme_manager::duplicate_builtin_to_custom(builtin) {
+                                            open_custom_theme_editor(&created.metadata.id, cx);
+                                        }
+                                    },
+                                ),
+                            )
+                        })
+                        .collect()
+                },
+                cx,
+            )));
+        } else {
+            for theme in custom_themes {
+                let tid = theme.metadata.id.clone();
+                let tid_apply = tid.clone();
+                let tid_preview = tid.clone();
+                let tid_edit = tid.clone();
+                let tid_dup = tid.clone();
+                let tid_export = tid.clone();
+                let tid_del = tid.clone();
+                let is_active = matches!(&active_source, ThemeSource::Custom(id) if id == &tid);
+                let meta_desc = if theme.metadata.description.trim().is_empty() {
+                    format!("v{}", theme.metadata.version)
+                } else {
+                    format!("{} · v{}", theme.metadata.description, theme.metadata.version)
+                };
+                v.push((ag(AppearanceGroup::CustomThemes), card(
+                    p,
+                    L::Code,
+                    &theme.metadata.name,
+                    Some(&meta_desc),
+                    h_flex()
+                        .gap_1()
+                        .items_center()
+                        .child(if is_active {
+                            div()
+                                .px_2()
+                                .py(px(3.))
+                                .rounded(theme::RADIUS_SM)
+                                .bg(p.accent.opacity(0.16))
+                                .text_xs()
+                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .text_color(p.accent)
+                                .child(t!("Etkin"))
+                                .into_any_element()
+                        } else {
+                            button(
+                                SharedString::from(format!("custom-apply-{tid_apply}")),
+                                p,
+                                t!("Uygula"),
+                                move |_, cx| {
+                                    crate::theme_manager::apply_and_persist(ThemeSource::Custom(tid_apply.clone()), cx);
+                                    cx.refresh_windows();
+                                },
+                            )
+                        })
+                        .child(icon_button(
+                            SharedString::from(format!("custom-preview-{tid_preview}")),
+                            p,
+                            L::Eye,
+                            t!("Önizle"),
+                            move |_, cx| {
+                                crate::theme_manager::preview_theme(ThemeSource::Custom(tid_preview.clone()));
+                                cx.refresh_windows();
+                            },
+                        ))
+                        .child(icon_button(
+                            SharedString::from(format!("custom-edit-{tid_edit}")),
+                            p,
+                            L::Pencil,
+                            t!("Düzenle"),
+                            move |_, cx| {
+                                open_custom_theme_editor(&tid_edit, cx);
+                            },
+                        ))
+                        .child(icon_button(
+                            SharedString::from(format!("custom-dup-{tid_dup}")),
+                            p,
+                            L::Copy,
+                            t!("Çoğalt"),
+                            move |_, cx| {
+                                let _ = crate::theme_manager::duplicate_custom_theme(&tid_dup, None);
+                                cx.refresh_windows();
+                            },
+                        ))
+                        .child(icon_button(
+                            SharedString::from(format!("custom-export-{tid_export}")),
+                            p,
+                            L::Upload,
+                            t!("Dışa aktar"),
+                            move |window, cx| {
+                                pick_into(window, cx, t!("Tema dışa aktar"), PickTarget::CustomThemeExport(tid_export.clone()));
+                            },
+                        ))
+                        .child(icon_button(
+                            SharedString::from(format!("custom-delete-{tid_del}")),
+                            p,
+                            L::Trash2,
+                            t!("Sil"),
+                            move |_, cx| {
+                                let _ = crate::theme_manager::delete_custom_theme(&tid_del);
+                                cx.refresh_windows();
+                            },
+                        ))
+                        .into_any_element(),
+                )));
+            }
+        }
+    }
     let hidden = s.sidebar_hidden.clone();
     let libs = s.show_libraries;
     let user_folders = s.sidebar_user_folders;
@@ -4456,6 +4725,8 @@ enum AppearanceGroup {
     Files,
     Preview,
     Home,
+    BuiltinThemes,
+    CustomThemes,
 }
 
 /// A row of the Appearance page goes into `g`'s group: the search notes it on the group's sub-page from here on. (The group is
@@ -4477,10 +4748,24 @@ impl AppearanceGroup {
             Self::Files => Sub::FilesView,
             Self::Preview => Sub::FilesPreview,
             Self::Home => Sub::AppearanceHome,
+            Self::BuiltinThemes => Sub::AppearanceBuiltinThemes,
+            Self::CustomThemes => Sub::AppearanceCustomThemes,
         }
     }
 
-    const ALL: [AppearanceGroup; 9] = [Self::Theme, Self::Text, Self::Window, Self::Tabs, Self::Toolbar, Self::Sidebar, Self::Files, Self::Preview, Self::Home];
+    const ALL: [AppearanceGroup; 11] = [
+        Self::Theme,
+        Self::Text,
+        Self::Window,
+        Self::Tabs,
+        Self::Toolbar,
+        Self::Sidebar,
+        Self::Files,
+        Self::Preview,
+        Self::Home,
+        Self::BuiltinThemes,
+        Self::CustomThemes,
+    ];
 
     fn title(self) -> &'static str {
         match self {
@@ -4493,6 +4778,8 @@ impl AppearanceGroup {
             Self::Files => t!("Dosya listesi"),
             Self::Preview => t!("Önizleme paneli"),
             Self::Home => t!("Ana sayfa"),
+            Self::BuiltinThemes => t!("Yerleşik Temalar"),
+            Self::CustomThemes => t!("Özel Temalar"),
         }
     }
 }
@@ -7004,6 +7291,8 @@ enum PickTarget {
     TextEditor,
     Git,
     QuickLook,
+    CustomThemeImport,
+    CustomThemeExport(String),
 }
 
 /// Shows a notice on the window the user clicked in. The file dialog belongs to the shell thread and its hidden owner so by the
@@ -7026,11 +7315,16 @@ fn pick_into(window: &mut Window, cx: &mut App, title: &str, target: PickTarget)
     let images = [(t!("Resimler"), "*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif")];
     let exe = [(t!("Programlar"), "*.exe;*.cmd;*.bat")];
     let toml = [(t!("Ayar dosyası"), "*.toml")];
-    let (images, exe, toml) = (
+    let theme_import = [(t!("Vanta teması"), "*.css;*.vantatheme;*.zip")];
+    let theme_export = [(t!("Vanta tema paketi"), "*.vantatheme"), (t!("CSS dosyası"), "*.css")];
+    let (images, exe, toml, theme_import, theme_export) = (
         images.map(|(a, b)| (a.to_string(), b.to_string())),
         exe.map(|(a, b)| (a.to_string(), b.to_string())),
         toml.map(|(a, b)| (a.to_string(), b.to_string())),
+        theme_import.map(|(a, b)| (a.to_string(), b.to_string())),
+        theme_export.map(|(a, b)| (a.to_string(), b.to_string())),
     );
+    let mut export_theme_id: Option<String> = None;
     let kind = match target {
         PickTarget::BackgroundImage => 0,
         PickTarget::Ide => 1,
@@ -7040,7 +7334,16 @@ fn pick_into(window: &mut Window, cx: &mut App, title: &str, target: PickTarget)
         PickTarget::TextEditor => 5,
         PickTarget::Git => 6,
         PickTarget::QuickLook => 7,
+        PickTarget::CustomThemeImport => 8,
+        PickTarget::CustomThemeExport(id) => {
+            export_theme_id = Some(id);
+            9
+        }
     };
+    let default_export_name = export_theme_id
+        .as_deref()
+        .map(|id| format!("{id}.vantatheme"))
+        .unwrap_or_else(|| "vanta-theme.vantatheme".to_string());
     rf_win::sta::run(move |owner| {
         use rf_win::dialogs::{Pick, pick};
         fn f(v: &[(String, String)]) -> Vec<(&str, &str)> {
@@ -7051,6 +7354,8 @@ fn pick_into(window: &mut Window, cx: &mut App, title: &str, target: PickTarget)
             1 | 4 | 5 | 6 => pick(owner, &title, Pick::File { filters: &f(&exe) }),
             7 => pick(owner, &title, Pick::File { filters: &[("QuickLook", "QuickLook.exe")] }),
             2 => pick(owner, &title, Pick::Save { filters: &f(&toml), default_name: "rustyfiles-ayarlar.toml" }),
+            8 => pick(owner, &title, Pick::File { filters: &f(&theme_import) }),
+            9 => pick(owner, &title, Pick::Save { filters: &f(&theme_export), default_name: &default_export_name }),
             _ => pick(owner, &title, Pick::File { filters: &f(&toml) }),
         };
         let _ = tx.send(r);
@@ -7058,6 +7363,23 @@ fn pick_into(window: &mut Window, cx: &mut App, title: &str, target: PickTarget)
     cx.spawn(async move |cx| {
         let Ok(Some(path)) = rx.await else { return };
         let _ = cx.update(|cx| match kind {
+            8 => match crate::theme_manager::import_theme(&path) {
+                Ok(theme) => {
+                    notice_on(origin, t!("Tema içe aktar"), format!("'{}' içe aktarıldı.", theme.metadata.name), cx);
+                    cx.refresh_windows();
+                }
+                Err(e) => {
+                    notice_on(origin, t!("Tema içe aktar"), format!("Tema içe aktarılamadı: {e}"), cx);
+                }
+            },
+            9 => {
+                if let Some(id) = export_theme_id.as_deref() {
+                    match crate::theme_manager::export_theme(id, &path) {
+                        Ok(()) => notice_on(origin, t!("Tema dışa aktar"), format!("Tema dışa aktarıldı: {}", path.display()), cx),
+                        Err(e) => notice_on(origin, t!("Tema dışa aktar"), format!("Tema dışa aktarılamadı: {e}"), cx),
+                    }
+                }
+            },
             0 => settings::update(cx, |s| s.background_image = Some(path)),
             1 => settings::update(cx, |s| s.ide_path = path.display().to_string()),
             4 => settings::update(cx, |s| s.choose_terminal(path.display().to_string())),
@@ -7593,6 +7915,236 @@ mod search_tests {
     }
 }
 
+// ============================================================================
+// CSS Editor Rendering
+// ============================================================================
+
+/// Visual preview card for a built-in theme (macOS File Explorer, More Liquid Glass, Black & White Full Glass).
+fn builtin_theme_preview_card(
+    p: &Palette,
+    theme: BuiltinTheme,
+    dark: bool,
+    is_active: bool,
+    _cx: &mut App,
+) -> AnyElement {
+    let preview_palette = {
+        let mut pal = if dark { Palette::dark() } else { Palette::light() };
+        crate::theme_builtin::modify_palette_for_builtin(&mut pal, theme);
+        pal
+    };
+    let name = crate::theme_builtin::builtin_theme_display_name(theme);
+    let desc = crate::theme_builtin::builtin_theme_description(theme);
+    let colors = crate::theme_builtin::builtin_theme_preview_colors(theme);
+    let profile = crate::theme_builtin::visual_profile(theme, dark, true, true);
+    let theme_id = theme.id();
+    let is_macos = theme == BuiltinTheme::MacOs;
+    let is_bw_white = theme == BuiltinTheme::BlackWhiteGlass && !dark;
+
+    let mini_window = v_flex()
+        .w(px(176.))
+        .h(px(108.))
+        .flex_shrink_0()
+        .rounded(px(profile.radius.min(12.)))
+        .overflow_hidden()
+        .bg(preview_palette.window_bg)
+        .border_1()
+        .border_color(if is_bw_white { gpui_kit::hsla(0., 0., 1., 0.85) } else { preview_palette.border })
+        .child(
+            // Mini title bar
+            h_flex()
+                .h(px(18.))
+                .px_2()
+                .items_center()
+                .justify_between()
+                .bg(preview_palette.titlebar_bg)
+                .border_b_1()
+                .border_color(preview_palette.border)
+                .child(if is_macos {
+                    h_flex()
+                        .gap(px(4.))
+                        .child(div().w(px(6.)).h(px(6.)).rounded_full().bg(theme::hex(0xFF5F57)))
+                        .child(div().w(px(6.)).h(px(6.)).rounded_full().bg(theme::hex(0xFEBC2E)))
+                        .child(div().w(px(6.)).h(px(6.)).rounded_full().bg(theme::hex(0x28C840)))
+                        .into_any_element()
+                } else {
+                    h_flex()
+                        .gap(px(4.))
+                        .child(div().w(px(14.)).h(px(4.)).rounded_full().bg(preview_palette.accent))
+                        .child(div().w(px(28.)).h(px(4.)).rounded_full().bg(preview_palette.text_secondary.opacity(0.45)))
+                        .into_any_element()
+                })
+                .child(div().w(px(32.)).h(px(4.)).rounded_full().bg(preview_palette.text_secondary.opacity(0.28))),
+        )
+        .child(
+            // Mini body: sidebar + file list
+            h_flex()
+                .flex_1()
+                .min_h_0()
+                .child(
+                    v_flex()
+                        .w(px(48.))
+                        .h_full()
+                        .p(px(5.))
+                        .gap(px(4.))
+                        .bg(preview_palette.sidebar_bg)
+                        .border_r_1()
+                        .border_color(preview_palette.border)
+                        .child(div().h(px(5.)).w_full().rounded(px(2.)).bg(preview_palette.accent.opacity(0.32)))
+                        .child(div().h(px(4.)).w(px(32.)).rounded(px(2.)).bg(preview_palette.text_secondary.opacity(0.30)))
+                        .child(div().h(px(4.)).w(px(28.)).rounded(px(2.)).bg(preview_palette.text_secondary.opacity(0.24)))
+                        .child(div().h(px(4.)).w(px(34.)).rounded(px(2.)).bg(preview_palette.text_secondary.opacity(0.20))),
+                )
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .h_full()
+                        .p(px(6.))
+                        .gap(px(4.))
+                        .bg(preview_palette.content_bg)
+                        .child(
+                            h_flex()
+                                .gap(px(4.))
+                                .child(div().flex_1().h(px(22.)).rounded(px(4.)).bg(preview_palette.tile_bg).border_1().border_color(preview_palette.border))
+                                .child(div().flex_1().h(px(22.)).rounded(px(4.)).bg(preview_palette.tile_bg).border_1().border_color(preview_palette.border)),
+                        )
+                        .child(div().h(px(7.)).w_full().rounded(px(3.)).bg(preview_palette.accent.opacity(0.22)))
+                        .child(div().h(px(5.)).w(px(82.)).rounded(px(2.)).bg(preview_palette.text_secondary.opacity(0.26)))
+                        .child(div().h(px(5.)).w(px(66.)).rounded(px(2.)).bg(preview_palette.text_secondary.opacity(0.18))),
+                ),
+        );
+
+    let swatches = h_flex().gap_1().items_center().children(colors.iter().map(|c| {
+        let color = u32::from_str_radix(c.trim_start_matches('#'), 16).unwrap_or(0xFF7900);
+        div()
+            .w(px(14.))
+            .h(px(14.))
+            .rounded_full()
+            .bg(theme::hex(color))
+            .border_1()
+            .border_color(p.border)
+    }));
+
+    let tags = h_flex().gap_1().flex_wrap().children(theme.tags().iter().map(|tag| {
+        div()
+            .px(px(6.))
+            .py(px(1.))
+            .rounded(px(4.))
+            .bg(p.tile_bg)
+            .border_1()
+            .border_color(p.border)
+            .text_xs()
+            .text_color(p.text_secondary)
+            .child(*tag)
+    }));
+
+    h_flex()
+        .w_full()
+        .p_4()
+        .gap_4()
+        .items_center()
+        .rounded(theme::RADIUS)
+        .bg(p.card_bg)
+        .border_1()
+        .border_color(if is_active { p.accent } else { p.border })
+        .child(mini_window)
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_2()
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .text_color(p.text)
+                                .child(name),
+                        )
+                        .when(is_active, |el| {
+                            el.child(
+                                div()
+                                    .px_2()
+                                    .py(px(1.))
+                                    .rounded(px(4.))
+                                    .bg(p.accent.opacity(0.18))
+                                    .text_xs()
+                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                    .text_color(p.accent)
+                                    .child(t!("Etkin")),
+                            )
+                        }),
+                )
+                .child(div().text_xs().text_color(p.text_secondary).child(desc))
+                .child(h_flex().gap_3().items_center().child(swatches).child(tags))
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .pt_1()
+                        .items_center()
+                        .child(if is_active {
+                            button(
+                                SharedString::from(format!("builtin-customize-{theme_id}")),
+                                p,
+                                t!("CSS olarak özelleştir"),
+                                move |_, cx| {
+                                    if let Ok(custom) = crate::theme_manager::duplicate_builtin_to_custom(theme) {
+                                        open_custom_theme_editor(&custom.metadata.id, cx);
+                                    }
+                                },
+                            )
+                        } else {
+                            button_primary(
+                                SharedString::from(format!("builtin-apply-{theme_id}")),
+                                p,
+                                t!("Uygula"),
+                                move |_, cx| {
+                                    crate::theme_manager::apply_and_persist(ThemeSource::Builtin(theme), cx);
+                                    cx.refresh_windows();
+                                },
+                            )
+                        })
+                        .when(!is_active, |el| {
+                            el.child(button(
+                                SharedString::from(format!("builtin-preview-{theme_id}")),
+                                p,
+                                t!("Önizle"),
+                                move |_, cx| {
+                                    crate::theme_manager::preview_theme(ThemeSource::Builtin(theme));
+                                    cx.refresh_windows();
+                                },
+                            ))
+                        })
+                        .when(!is_active, |el| {
+                            el.child(button(
+                                SharedString::from(format!("builtin-clone-{theme_id}")),
+                                p,
+                                t!("CSS'e kopyala"),
+                                move |_, cx| {
+                                    if let Ok(custom) = crate::theme_manager::duplicate_builtin_to_custom(theme) {
+                                        open_custom_theme_editor(&custom.metadata.id, cx);
+                                    }
+                                },
+                            ))
+                        }),
+                ),
+        )
+        .into_any_element()
+}
+
+/// Render the CSS editor for custom themes
+pub(crate) fn render_css_editor_page(
+    p: &Palette,
+    _s: &Settings,
+    cx: &mut App,
+    theme_id: Option<&str>,
+) -> Vec<AnyElement> {
+    let editor = crate::css_editor::CssEditor::for_theme(theme_id);
+    vec![editor.render(p, cx)]
+}
+
 #[cfg(test)]
 mod desktop_page_tests {
     use super::{COLLECT, COLLECT_AT, Found, PAGES, Page, experimental, matching, page_title};
@@ -8047,6 +8599,8 @@ mod placement_tests {
             (G::Files, Sub::FilesView),
             (G::Preview, Sub::FilesPreview),
             (G::Home, Sub::AppearanceHome),
+            (G::BuiltinThemes, Sub::AppearanceBuiltinThemes),
+            (G::CustomThemes, Sub::AppearanceCustomThemes),
         ];
         assert_eq!(want.len(), G::ALL.len());
         for (g, sub) in want {

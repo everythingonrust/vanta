@@ -562,7 +562,7 @@ impl ThemeManager {
                 continue;
             }
             // Security: verify path contains no traversal or absolute components
-            let name = entry.name().replace('\\', "/");
+            let name = entry.name().map_err(|e| e.to_string())?.replace('\\', "/");
             if name.starts_with('/') || name.contains("..") || name.contains(':') {
                 return Err(format!("Blocked unsafe path '{name}' inside theme package"));
             }

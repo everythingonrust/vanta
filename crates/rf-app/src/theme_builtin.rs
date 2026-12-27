@@ -450,7 +450,7 @@ fn apply_macos_theme(palette: &mut Palette) {
 
 fn apply_liquid_glass_theme(palette: &mut Palette) {
     let glass_effects = crate::settings::theme_glass_effects();
-    let base_alpha_scale = if glass_effects { 1.0 } else { 1.35 };
+    let base_alpha_scale: f32 = if glass_effects { 1.0 } else { 1.35 };
     if palette.dark {
         palette.window_bg = hexa(0x101014, (0.34 * base_alpha_scale).min(0.85));
         palette.titlebar_bg = hexa(0x0C0C10, 0.0);

@@ -204,19 +204,39 @@ impl ComputedComponentStyle {
             st.border_color = Some(bc);
         }
         if let Some(bw) = self.border_widths {
-            st.border_widths = bw;
+            st.border_widths = gpui_kit::EdgesRefinement {
+                top: Some(bw.top),
+                right: Some(bw.right),
+                bottom: Some(bw.bottom),
+                left: Some(bw.left),
+            };
         }
         if self.border_dashed {
             st.border_style = Some(gpui_kit::BorderStyle::Dashed);
         }
         if let Some(r) = self.border_radius {
-            st.corner_radii = r;
+            st.corner_radii = gpui_kit::CornersRefinement {
+                top_left: Some(r.top_left),
+                top_right: Some(r.top_right),
+                bottom_right: Some(r.bottom_right),
+                bottom_left: Some(r.bottom_left),
+            };
         }
         if let Some(p) = self.padding {
-            st.padding = p;
+            st.padding = gpui_kit::EdgesRefinement {
+                top: Some(p.top.into()),
+                right: Some(p.right.into()),
+                bottom: Some(p.bottom.into()),
+                left: Some(p.left.into()),
+            };
         }
         if let Some(m) = self.margin {
-            st.margin = m;
+            st.margin = gpui_kit::EdgesRefinement {
+                top: Some(m.top.into()),
+                right: Some(m.right.into()),
+                bottom: Some(m.bottom.into()),
+                left: Some(m.left.into()),
+            };
         }
         if let Some(w) = self.width {
             st.size.width = Some(w.into());
@@ -237,8 +257,8 @@ impl ComputedComponentStyle {
             st.max_size.height = Some(mh.into());
         }
         if let Some(g) = self.gap {
-            st.gap.width = g.into();
-            st.gap.height = g.into();
+            st.gap.width = Some(g.into());
+            st.gap.height = Some(g.into());
         }
         if let Some(ref fam) = self.font_family {
             st.text.font_family = Some(fam.clone().into());
@@ -259,7 +279,7 @@ impl ComputedComponentStyle {
             st.opacity = Some(op.clamp(0.0, 1.0));
         }
         if let Some(ref sh) = self.shadows {
-            st.box_shadow = sh.clone();
+            st.box_shadow = Some(sh.clone());
         }
     }
 
@@ -517,19 +537,19 @@ impl CssEngine {
             diagnostics: Vec::new(),
         };
 
-        let mut push_err = |line: usize, column: usize, msg: String| {
-            result.valid = false;
-            result.errors.push(msg.clone());
-            result.diagnostics.push(CssValidationError {
+        let push_err = |res: &mut CssValidationResult, line: usize, column: usize, msg: String| {
+            res.valid = false;
+            res.errors.push(msg.clone());
+            res.diagnostics.push(CssValidationError {
                 line,
                 column,
                 message: msg,
                 severity: ValidationSeverity::Error,
             });
         };
-        let mut push_warn = |line: usize, column: usize, msg: String| {
-            result.warnings.push(msg.clone());
-            result.diagnostics.push(CssValidationError {
+        let push_warn = |res: &mut CssValidationResult, line: usize, column: usize, msg: String| {
+            res.warnings.push(msg.clone());
+            res.diagnostics.push(CssValidationError {
                 line,
                 column,
                 message: msg,
@@ -538,11 +558,11 @@ impl CssEngine {
         };
 
         if css.len() > MAX_CSS_BYTES {
-            push_err(1, 1, format!("CSS exceeds maximum allowed size ({MAX_CSS_BYTES} bytes)"));
+            push_err(&mut result, 1, 1, format!("CSS exceeds maximum allowed size ({MAX_CSS_BYTES} bytes)"));
             return result;
         }
         if css.trim().is_empty() {
-            push_err(1, 1, "CSS is empty".to_string());
+            push_err(&mut result, 1, 1, "CSS is empty".to_string());
             return result;
         }
 
@@ -551,16 +571,16 @@ impl CssEngine {
         for forbidden in ["javascript:", "vbscript:", "expression(", "<script"] {
             if let Some(byte_idx) = lower.find(forbidden) {
                 let (l, c) = line_col_at(css, byte_idx);
-                push_err(l, c, format!("Disallowed unsafe construct '{forbidden}'"));
+                push_err(&mut result, l, c, format!("Disallowed unsafe construct '{forbidden}'"));
             }
         }
         if let Some(byte_idx) = lower.find("@import") {
             let (l, c) = line_col_at(css, byte_idx);
-            push_err(l, c, "@import is blocked for security (no external stylesheets)".to_string());
+            push_err(&mut result, l, c, "@import is blocked for security (no external stylesheets)".to_string());
         }
         if let Some(url_idx) = find_unsafe_url(&lower) {
             let (l, c) = line_col_at(css, url_idx);
-            push_err(l, c, "External or filesystem url(...) references are blocked for security".to_string());
+            push_err(&mut result, l, c, "External or filesystem url(...) references are blocked for security".to_string());
         }
 
         // Lexer check: balanced braces, parens, strings, comments
@@ -620,7 +640,7 @@ impl CssEngine {
                 '}' => {
                     brace_depth -= 1;
                     if brace_depth < 0 {
-                        push_err(line, col, "Unmatched closing '}'".to_string());
+                        push_err(&mut result, line, col, "Unmatched closing '}'".to_string());
                         brace_depth = 0;
                     }
                 }
@@ -628,7 +648,7 @@ impl CssEngine {
                 ')' => {
                     paren_depth -= 1;
                     if paren_depth < 0 {
-                        push_warn(line, col, "Unmatched closing ')'".to_string());
+                        push_warn(&mut result, line, col, "Unmatched closing ')'".to_string());
                         paren_depth = 0;
                     }
                 }
@@ -638,16 +658,16 @@ impl CssEngine {
         }
 
         if in_comment {
-            push_err(comment_start.0, comment_start.1, "Unclosed '/*' comment".to_string());
+            push_err(&mut result, comment_start.0, comment_start.1, "Unclosed '/*' comment".to_string());
         }
         if let Some(q) = in_string {
-            push_err(string_start.0, string_start.1, format!("Unclosed {q} string literal"));
+            push_err(&mut result, string_start.0, string_start.1, format!("Unclosed {q} string literal"));
         }
         if brace_depth > 0 {
-            push_err(line, col, format!("{brace_depth} unclosed '{{' brace(s)"));
+            push_err(&mut result, line, col, format!("{brace_depth} unclosed '{{' brace(s)"));
         }
         if paren_depth > 0 {
-            push_warn(line, col, format!("{paren_depth} unclosed '(' parenthesis"));
+            push_warn(&mut result, line, col, format!("{paren_depth} unclosed '(' parenthesis"));
         }
 
         // Parse blocks to catch malformed properties & warn on unsupported CSS properties
@@ -1978,7 +1998,12 @@ fn parse_edges_lengths(val: &str) -> Option<Edges<AbsoluteLength>> {
 fn parse_corners_lengths(val: &str) -> Option<Corners<AbsoluteLength>> {
     let parts: Vec<AbsoluteLength> = val.split_whitespace().filter_map(parse_abs_len).collect();
     match parts.as_slice() {
-        [a] => Some(Corners::all(*a)),
+        [a] => Some(Corners {
+            top_left: *a,
+            top_right: *a,
+            bottom_right: *a,
+            bottom_left: *a,
+        }),
         [tl_br, tr_bl] => Some(Corners {
             top_left: *tl_br,
             top_right: *tr_bl,

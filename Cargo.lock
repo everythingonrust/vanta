@@ -7655,6 +7655,7 @@ dependencies = [
  "velopack",
  "windows",
  "windows-registry",
+ "zip",
  "zstd",
 ]
 

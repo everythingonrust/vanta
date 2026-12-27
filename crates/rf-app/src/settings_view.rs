@@ -4232,7 +4232,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                             L::Copy,
                             t!("Çoğalt"),
                             move |_, cx| {
-                                let _ = crate::theme_manager::duplicate_custom_theme(&tid_dup, None);
+                                let _ = crate::theme_manager::duplicate_custom_theme(&tid_dup, None, None);
                                 cx.refresh_windows();
                             },
                         ))
@@ -4248,7 +4248,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                         .child(icon_button(
                             SharedString::from(format!("custom-delete-{tid_del}")),
                             p,
-                            L::Trash2,
+                            L::Trash,
                             t!("Sil"),
                             move |_, cx| {
                                 let _ = crate::theme_manager::delete_custom_theme(&tid_del);

@@ -30,22 +30,15 @@ jobs:
           shared-key: release-win-x64
       - name: Build Windows release binaries
         run: cargo build --release --locked -p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate -p rf-launcher
-      - name: Package Windows release
+      - name: Stage Windows executable
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out-win | Out-Null
-          $a = "target/release"
-          foreach ($f in @("Vanta.exe", "directlook.exe", "rustyfiles-shellguard.exe", "rustyfiles-elevated.exe", "rustyfiles-launcher.exe", "rustyfiles_dialog.dll")) {
-            if (Test-Path "$a/$f") { Copy-Item "$a/$f" out-win/ }
-          }
-          Copy-Item LICENSE out-win/
-          Compress-Archive -Path out-win/* -DestinationPath Vanta-win-x64.zip -Force
+          Copy-Item target/release/Vanta.exe out-win/Vanta.exe
       - uses: actions/upload-artifact@v4
         with:
           name: vanta-windows-x64
-          path: |
-            Vanta-win-x64.zip
-            out-win/Vanta.exe
+          path: out-win/Vanta.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -68,15 +61,15 @@ jobs:
           shared-key: release-linux-x64
       - name: Build Linux release binaries
         run: cargo build --release --locked -p rf-app --bin Vanta --bin directlook
-      - name: Package Linux release
+      - name: Stage Linux executable
         run: |
           mkdir -p out-linux
-          cp target/release/Vanta target/release/directlook LICENSE out-linux/
-          tar -czf Vanta-linux-x86_64.tar.gz -C out-linux .
+          cp target/release/Vanta out-linux/Vanta-linux-x86_64
+          chmod +x out-linux/Vanta-linux-x86_64
       - uses: actions/upload-artifact@v4
         with:
           name: vanta-linux-x86_64
-          path: Vanta-linux-x86_64.tar.gz
+          path: out-linux/Vanta-linux-x86_64
           if-no-files-found: error
           retention-days: 7
 
@@ -93,15 +86,17 @@ jobs:
         run: |
           chmod +x macos/build.sh
           bash macos/build.sh release
-      - name: Package macOS release
+      - name: Stage macOS executable
         run: |
-          if [ -d macos/build/rustyfiles.app ]; then
-            ditto -c -k --keepParent macos/build/rustyfiles.app Vanta-mac.zip
+          mkdir -p out-mac
+          if [ -f macos/build/rustyfiles.app/Contents/MacOS/RustyFiles ]; then
+            cp macos/build/rustyfiles.app/Contents/MacOS/RustyFiles out-mac/Vanta-macos
+            chmod +x out-mac/Vanta-macos
           fi
       - uses: actions/upload-artifact@v4
         with:
           name: vanta-macos
-          path: Vanta-mac.zip
+          path: out-mac/Vanta-macos
           if-no-files-found: error
           retention-days: 7
 
